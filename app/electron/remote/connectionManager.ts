@@ -316,6 +316,9 @@ const createConnectionManager = ({confDir, languageDir, assetsDir = runtime.path
                 const origin = normalizeRemoteKernelOrigin(data.origin);
                 updateHistory(history => {
                     history.origins = history.origins.filter(item => item !== origin);
+                    if (history.allowIframeOrigins) {
+                        delete history.allowIframeOrigins[origin];
+                    }
                     for (const key of Object.values(trustKeys)) {
                         setTrust(history, origin, key, false);
                     }

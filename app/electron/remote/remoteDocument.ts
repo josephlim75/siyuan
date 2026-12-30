@@ -152,7 +152,7 @@ const getRemoteDocumentInlineScriptSources = (html: string): RemoteDocumentInlin
 };
 
 const createRemoteDocumentContentSecurityPolicy = (html: string, origin: string,
-    extensionScriptNonce?: string, trustRemoteJSEmbeds = false): string => {
+    extensionScriptNonce?: string, trustRemoteJSEmbeds = false, allowedIframeOrigins?: readonly string[]): string => {
     const {inlineScripts} = getRemoteDocumentInlineScriptSources(html);
     const hashes = [...new Set(inlineScripts.map((source) =>
         "'sha256-" + crypto.createHash("sha256").update(source, "utf8").digest("base64") + "'"))];
@@ -172,7 +172,7 @@ const createRemoteDocumentContentSecurityPolicy = (html: string, origin: string,
     return [
         "base-uri " + new URL("/", origin).href,
         "child-src 'none'",
-        "frame-src 'none'",
+        "frame-src " + (allowedIframeOrigins?.length ? allowedIframeOrigins.join(" ") : "'none'"),
         "object-src 'none'",
         "script-src " + scriptSources.join(" "),
         "script-src-attr 'none'",

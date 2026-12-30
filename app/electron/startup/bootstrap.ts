@@ -25,6 +25,7 @@ import {initializeLinuxInputMethod} from "./linuxInputMethod";
 import {resolveStartupBranch, runStartupBranch} from "./startupBranches";
 import {installKernelRequestLog} from "../kernel/kernelRequestLog";
 import {createConnectionRuntime} from "../remote/connectionRuntime";
+import {readConnections} from "../remote/connectionStore";
 import {registerProtocolClient} from "./protocolClient";
 import {emptyLastWorkspaceProbe, readLastWorkspace} from "./lastWorkspace";
 import {
@@ -93,7 +94,7 @@ const bootstrap = (): void => {
     // 自定义协议同样只能在 app ready 之前登记。
     prepareMarkdownSchemes();
     detectMarkdownStartup(launchArguments.slice(app.isPackaged ? 1 : 2));
-    applyStartupSwitches(remoteMode);
+    applyStartupSwitches(remoteMode, Boolean(remoteKernel.target?.allowedIframeOrigins?.length));
     writeLog("app is packaged [" + app.isPackaged + "], command line args [" + launchArguments.join(", ") + "]");
     // 桌面端允许通过命令行追加 Chromium 启动参数，这些开关一并转交，并回传本次是否隐藏启动
     // https://github.com/siyuan-note/siyuan/issues/9696
@@ -162,6 +163,17 @@ const resolveRemoteKernel = (launchArguments: string[]): {
     }
     // 远端模式下拒绝会让本地内核暴露给对端的 Chromium 开关；目标仍保留，启动分支按错误优先处理。
     const unsafeSwitchError = rejectUnsafeRemoteSwitches(launchArguments);
+    if (!unsafeSwitchError) {
+        try {
+            const history = readConnections(path.join(paths.confDir, "connections.json"));
+            const allowedIframeOrigins = history.allowIframeOrigins?.[target.origin];
+            if (allowedIframeOrigins?.length) {
+                target.allowedIframeOrigins = allowedIframeOrigins;
+            }
+        } catch (error) {
+            writeLog("could not read remote iframe origins: " + toError(error).message);
+        }
+    }
     return {target, error: unsafeSwitchError};
 };
 

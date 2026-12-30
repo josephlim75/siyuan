@@ -303,8 +303,31 @@ const shouldForwardRemoteDeepLink = ({currentOrigin, requestedOrigin, remoteArgu
     Boolean(currentOrigin) && !localTargetRequested &&
     (!remoteArgumentPresent || requestedOrigin === currentOrigin);
 
-const shouldBlockRemoteFrameNavigation = ({isMainFrame, resourceType}: {isMainFrame?: boolean; resourceType?: string}): boolean => isMainFrame === false ||
-    ["object", "subFrame"].includes(resourceType || "");
+const isAllowedRemoteIframeURL = (url: URL | null, target: Pick<KernelTarget, "allowedIframeOrigins">): boolean =>
+    !!url && url.protocol === "https:" && !url.username && !url.password &&
+    target.allowedIframeOrigins?.includes(url.origin) === true;
+
+const shouldBlockRemoteFrameNavigation = ({isMainFrame, resourceType, url, allowedIframeOrigins}: {
+    isMainFrame?: boolean;
+    resourceType?: string;
+    url?: string;
+    allowedIframeOrigins?: readonly string[];
+}): boolean => resourceType === "object" || ((isMainFrame === false || resourceType === "subFrame") &&
+    !isAllowedRemoteIframeURL(URL.parse(url || ""), {allowedIframeOrigins}));
+
+// 只有获准的子框架可以加载自己的脚本等资源，并且子框架的请求不能进入内核。
+// 原始请求来源由 Chromium 给出，重定向也沿用该来源。
+const getRemoteIframeRequestPolicy = (url: URL, method: string, destination: string,
+    initiatorOrigin: string | undefined, target: KernelTarget): RemoteRequestPolicy | undefined => {
+    if (destination === "iframe" || destination === "frame") {
+        return (method === "GET" || method === "HEAD") && isAllowedRemoteIframeURL(url, target)
+            ? "remote" : "deny-active-content";
+    }
+    if (initiatorOrigin && target.allowedIframeOrigins?.includes(initiatorOrigin)) {
+        return documentDestinations.has(destination) || url.origin === target.origin || url.protocol !== "https:"
+            ? "deny-active-content" : "remote";
+    }
+};
 
 const shouldTrustLocalKernelCertificate = (kernelMode: string, hostname: string): boolean => kernelMode === "local" &&
     ["127.0.0.1", "localhost"].includes(String(hostname).toLowerCase());
@@ -314,6 +337,7 @@ export {
     getKernelConnection,
     getInsecureCertificateSwitchName,
     getRemoteKernelRedirectDecision,
+    getRemoteIframeRequestPolicy,
     getRemoteKernelRequestPolicy,
     getRemoteKernelWebRequestDestination,
     getRemoteKernelVersionStatus,
@@ -322,6 +346,7 @@ export {
     remoteKernelActiveStorageTypes,
     insecureCertificateSwitchNames,
     isAllowedRemoteExternalURL,
+    isAllowedRemoteIframeURL,
     shouldBlockRemoteFrameNavigation,
     shouldForwardRemoteDeepLink,
     shouldTrustLocalKernelCertificate,

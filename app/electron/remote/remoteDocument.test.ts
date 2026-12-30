@@ -57,6 +57,15 @@ test("remote document CSP only permits hashed packaged inline scripts", () => {
     assert.equal(policy.includes("style()"), false);
 });
 
+test("allowing iframe origins changes only the remote frame directive", () => {
+    const origin = "https://example.com";
+    const html = "<script>packaged();</script>";
+    const defaultPolicy = createRemoteDocumentContentSecurityPolicy(html, origin);
+    const allowed = ["https://www.youtube.com", "https://player.example:8443"];
+    assert.equal(createRemoteDocumentContentSecurityPolicy(html, origin, undefined, false, allowed),
+        defaultPolicy.replace("frame-src 'none'", "frame-src " + allowed.join(" ")));
+});
+
 test("remote document CSP covers the app templates and authorization page", () => {
     const documentPaths = [
         path.join(__dirname, "..", "..", "src/assets/template/app/index.tpl"),

@@ -8,14 +8,18 @@ import {getRemoteSession} from "./connectionManager";
 import {resolveAppLanguage} from "../shared/language";
 import {probeRemoteKernelAuthentication} from "./remoteKernelAuth";
 import {
+    getRemoteIframeRequestPolicy,
     getRemoteKernelRedirectDecision,
     getRemoteKernelRequestPolicy,
     getRemoteKernelWebRequestDestination,
     getRemoteKernelVersionStatus,
-    shouldBlockRemoteFrameNavigation,
+    isAllowedRemoteIframeURL,
 } from "./remoteKernel";
 import {createRemoteDocumentContentSecurityPolicy} from "./remoteDocument";
 import type {KernelTarget} from "../shared/types";
+import type {OnBeforeRequestListenerDetails} from "electron";
+
+type RemoteRequest = Request & {initiatorOrigin?: string};
 
 type RemoteResponse = {
     ok: boolean;
@@ -27,11 +31,11 @@ type RemoteResponse = {
 
 type RemoteSession = {
     webRequest: {
-        onBeforeRequest: (listener: (details: {url: string; method: string; resourceType: string},
+        onBeforeRequest: (listener: (details: OnBeforeRequestListenerDetails,
             callback: (response: {cancel: boolean}) => void) => void) => void;
     };
     protocol: {
-        handle: (scheme: string, handler: (request: Request) => Promise<Response>) => void;
+        handle: (scheme: string, handler: (request: RemoteRequest) => Promise<Response>) => void;
     };
     fetch: (input: string | Request, init?: Record<string, unknown>) => Promise<RemoteResponse>;
 };
@@ -135,33 +139,35 @@ const installRemoteFrontendProtocol = (target: KernelTarget): void => {
         return;
     }
     const scheme = new URL(target.origin).protocol.slice(0, -1);
-    const remoteSession = getRemoteSession(target) as unknown as RemoteSession;
+    const session = getRemoteSession(target);
+    const remoteSession = session as unknown as RemoteSession;
+    if (target.allowedIframeOrigins?.length) {
+        session.setPermissionCheckHandler((_contents, permission, origin, {isMainFrame}) =>
+            isMainFrame || permission === "fullscreen" && target.allowedIframeOrigins?.includes(origin) === true);
+        session.setPermissionRequestHandler((_contents, permission, callback, {isMainFrame, requestingUrl}) =>
+            callback(isMainFrame || permission === "fullscreen" &&
+                isAllowedRemoteIframeURL(URL.parse(requestingUrl || ""), target)));
+    }
     remoteSession.webRequest.onBeforeRequest((details, callback) => {
+        const requestURL = URL.parse(details.url);
         const destination = getRemoteKernelWebRequestDestination(details.resourceType);
-        let requestPolicy = "remote";
-        if (destination) {
-            try {
-                const requestURL = new URL(details.url);
-                const isTargetOrigin = requestURL.origin === target.origin;
-                const localResource = isTargetOrigin ? getLocalRemoteResource(requestURL.pathname) : undefined;
-                requestPolicy = getRemoteKernelRequestPolicy({
-                    method: details.method,
-                    pathname: requestURL.pathname,
-                    destination,
-                    localResourceAvailable: Boolean(localResource),
-                    isTargetOrigin,
-                    trustRemoteExtensions: target.trustRemoteExtensions,
-                });
-            } catch (error) {
-                requestPolicy = "deny-active-content";
-            }
+        if (!requestURL || details.resourceType === "object") {
+            callback({cancel: true});
+            return;
         }
-        callback({
-            cancel: shouldBlockRemoteFrameNavigation({resourceType: details.resourceType}) ||
-                requestPolicy === "deny-active-content",
-        });
+        const iframePolicy = getRemoteIframeRequestPolicy(requestURL, details.method, destination, details.initiatorOrigin, target);
+        const isTargetOrigin = requestURL.origin === target.origin;
+        const requestPolicy = iframePolicy ?? (destination ? getRemoteKernelRequestPolicy({
+            method: details.method,
+            pathname: requestURL.pathname,
+            destination,
+            localResourceAvailable: isTargetOrigin && Boolean(getLocalRemoteResource(requestURL.pathname)),
+            isTargetOrigin,
+            trustRemoteExtensions: target.trustRemoteExtensions,
+        }) : "remote");
+        callback({cancel: requestPolicy === "deny-active-content"});
     });
-    remoteSession.protocol.handle(scheme, async (request: Request): Promise<Response> => {
+    remoteSession.protocol.handle(scheme, async (request: RemoteRequest): Promise<Response> => {
         const forwardRequest = (includeCredentials = false) => remoteSession.fetch(request, {
             bypassCustomProtocolHandlers: true,
             redirect: "manual",
@@ -183,7 +189,9 @@ const installRemoteFrontendProtocol = (target: KernelTarget): void => {
             ? getLocalRemoteResource(requestURL.pathname)
             : undefined;
         const requestDestination = request.headers.get("sec-fetch-dest") || request.destination;
-        const requestPolicy = getRemoteKernelRequestPolicy({
+        const iframePolicy = requestURL && getRemoteIframeRequestPolicy(requestURL, request.method,
+            requestDestination, request.initiatorOrigin, target);
+        const requestPolicy = iframePolicy ?? getRemoteKernelRequestPolicy({
             method: request.method,
             pathname: requestPathname,
             destination: requestDestination,
@@ -267,7 +275,8 @@ const installRemoteFrontendProtocol = (target: KernelTarget): void => {
                     createRemoteDocumentContentSecurityPolicy(fs.readFileSync(localResource as string, "utf8"),
                         target.origin,
                         requestURL.pathname === "/check-auth" ? undefined : target.extensionScriptNonce,
-                        requestURL.pathname !== "/check-auth" && target.trustRemoteJSEmbeds));
+                        requestURL.pathname !== "/check-auth" && target.trustRemoteJSEmbeds,
+                        [APP_PAGE, WINDOW_PAGE].includes(requestURL.pathname) ? target.allowedIframeOrigins : undefined));
                 return new Response(localResponse.body, {
                     status: localResponse.status,
                     statusText: localResponse.statusText,

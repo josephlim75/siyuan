@@ -13,11 +13,44 @@ type ConnectionHistory = {
     trustedOrigins: string[];
     trustedJSEmbedOrigins: string[];
     trustedAppLinkOrigins: string[];
+    allowIframeOrigins?: Record<string, string[]>;
     [key: string]: unknown;
 };
 
 const remotePartition = (origin: string): string => "persist:siyuan-remote-" +
     crypto.createHash("sha256").update(normalizeRemoteKernelOrigin(origin)).digest("hex");
+
+const httpsOrigin = /^https:\/\/[^/\s@?#\\]+\/?$/i;
+
+const normalizeIframeOrigins = (data: unknown, kernels: string[]): Record<string, string[]> => {
+    const entries = new Map<string, string[]>();
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+        for (const [key, values] of Object.entries(data)) {
+            const kernel = URL.parse(key);
+            if (!kernel || !kernels.includes(kernel.origin) || !httpsOrigin.test(key) ||
+                !Array.isArray(values)) {
+                continue;
+            }
+            for (const value of values) {
+                if (typeof value !== "string" || !httpsOrigin.test(value)) {
+                    continue;
+                }
+                const url = URL.parse(value);
+                // CSP 只接收主机和端口，且不允许与内核主机共享 Cookie。
+                if (!url || !/^[a-z\d.-]+$/.test(url.hostname) ||
+                    url.hostname.replace(/\.$/, "") === kernel.hostname.replace(/\.$/, "")) {
+                    continue;
+                }
+                const allowed = entries.get(kernel.origin) || [];
+                if (!allowed.includes(url.origin)) {
+                    allowed.push(url.origin);
+                    entries.set(kernel.origin, allowed);
+                }
+            }
+        }
+    }
+    return Object.fromEntries(entries);
+};
 
 // 保存地址和逐地址信任选项，会话凭据由 Electron 会话存储管理。
 const readConnections = (file: string): ConnectionHistory => {
@@ -38,7 +71,10 @@ const readConnections = (file: string): ConnectionHistory => {
             migrated: (data.migrated || []).map((origin: string) => normalizeRemoteKernelOrigin(origin)),
             trustedOrigins: trusted(data.trustedOrigins),
             trustedJSEmbedOrigins: trusted(data.trustedJSEmbedOrigins),
-            trustedAppLinkOrigins: trusted(data.trustedAppLinkOrigins)};
+            trustedAppLinkOrigins: trusted(data.trustedAppLinkOrigins),
+            ...(data.allowIframeOrigins === undefined ? {} : {
+                allowIframeOrigins: normalizeIframeOrigins(data.allowIframeOrigins, origins),
+            })};
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
             return {version: 1, origins: [], migrated: [], trustedOrigins: [], trustedJSEmbedOrigins: [], trustedAppLinkOrigins: []};

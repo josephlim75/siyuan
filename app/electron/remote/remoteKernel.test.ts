@@ -1,4 +1,4 @@
-import {createRemoteKernelTarget, getKernelConnection, getInsecureCertificateSwitchName, getRemoteKernelRedirectDecision, getRemoteKernelRequestPolicy, getRemoteKernelWebRequestDestination, getRemoteKernelVersionStatus, getUnsafeRemoteChromiumSwitchName, insecureCertificateSwitchNames, isAllowedRemoteExternalURL, normalizeRemoteKernelOrigin, remoteKernelActiveStorageTypes, shouldBlockRemoteFrameNavigation, shouldForwardRemoteDeepLink, shouldTrustLocalKernelCertificate, unsafeRemoteChromiumSwitchNames} from "./remoteKernel";
+import {createRemoteKernelTarget, getKernelConnection, getInsecureCertificateSwitchName, getRemoteIframeRequestPolicy, getRemoteKernelRedirectDecision, getRemoteKernelRequestPolicy, getRemoteKernelWebRequestDestination, getRemoteKernelVersionStatus, getUnsafeRemoteChromiumSwitchName, insecureCertificateSwitchNames, isAllowedRemoteExternalURL, normalizeRemoteKernelOrigin, remoteKernelActiveStorageTypes, shouldBlockRemoteFrameNavigation, shouldForwardRemoteDeepLink, shouldTrustLocalKernelCertificate, unsafeRemoteChromiumSwitchNames} from "./remoteKernel";
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
@@ -329,13 +329,33 @@ test("remote mode only opens web URLs through the operating system", () => {
     assert.equal(isAllowedRemoteExternalURL("not a URL"), false);
 });
 
-test("remote mode blocks every nested frame navigation and load", () => {
+test("remote mode blocks frame navigation and loads by default", () => {
     assert.equal(shouldBlockRemoteFrameNavigation({isMainFrame: true}), false);
     assert.equal(shouldBlockRemoteFrameNavigation({isMainFrame: false}), true);
     assert.equal(shouldBlockRemoteFrameNavigation({resourceType: "subFrame"}), true);
     assert.equal(shouldBlockRemoteFrameNavigation({resourceType: "object"}), true);
     assert.equal(shouldBlockRemoteFrameNavigation({resourceType: "image"}), false);
     assert.equal(shouldBlockRemoteFrameNavigation({resourceType: "xhr"}), false);
+});
+
+test("approved iframe origins allow frames and their HTTPS resources without access to the kernel", () => {
+    const origin = "https://www.youtube.com";
+    const target = {...createRemoteKernelTarget("https://kernel.example", []), allowedIframeOrigins: [origin]};
+    const embed = origin + "/embed/video";
+    assert.equal(shouldBlockRemoteFrameNavigation({isMainFrame: false, url: embed, ...target}), false);
+    assert.equal(getRemoteIframeRequestPolicy(new URL(embed), "GET", "frame", target.origin, target), "remote");
+    assert.equal(getRemoteIframeRequestPolicy(new URL(embed), "POST", "frame", target.origin, target), "deny-active-content");
+    for (const url of ["http://www.youtube.com", "https://www.youtube.com:8443", "https://www.youtube.com.example",
+        "https://user@www.youtube.com", "blob:https://www.youtube.com/test", target.origin]) {
+        assert.equal(shouldBlockRemoteFrameNavigation({isMainFrame: false, url, ...target}), true);
+        assert.equal(getRemoteIframeRequestPolicy(new URL(url), "GET", "frame", target.origin, target), "deny-active-content");
+    }
+    const script = new URL("https://cdn.example/player.js");
+    assert.equal(getRemoteIframeRequestPolicy(script, "GET", "script", origin, target), "remote");
+    assert.equal(getRemoteIframeRequestPolicy(script, "GET", "script", target.origin, target), undefined);
+    assert.equal(getRemoteIframeRequestPolicy(script, "GET", "document", origin, target), "deny-active-content");
+    assert.equal(getRemoteIframeRequestPolicy(new URL(target.origin + "/api/test"), "POST", "", origin, target),
+        "deny-active-content");
 });
 
 test("remote redirects stay on the configured origin and retain method semantics", () => {

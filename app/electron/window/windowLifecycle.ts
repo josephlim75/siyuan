@@ -41,12 +41,16 @@ const rememberWindowKernelTarget = (window: BrowserWindow, target: KernelTarget,
         touchWindowFocus(webContentsId);
     });
     if (target.mode === "remote") {
-        window.webContents.on("will-frame-navigate", (event: ElectronEvent<WebContentsWillFrameNavigateEventParams>) => {
-            if (shouldBlockRemoteFrameNavigation({isMainFrame: event.isMainFrame})) {
+        const checkNavigation = (event: ElectronEvent<WebContentsWillFrameNavigateEventParams>): void => {
+            if ((event.isMainFrame && event.initiator?.parent) || shouldBlockRemoteFrameNavigation({
+                isMainFrame: event.isMainFrame, url: event.url, allowedIframeOrigins: target.allowedIframeOrigins,
+            })) {
                 event.preventDefault();
-                writeLog("blocked subframe navigation in remote kernel mode [url=" + event.url + "]");
+                writeLog("blocked frame navigation in remote kernel mode [url=" + event.url + "]");
             }
-        });
+        };
+        window.webContents.on("will-frame-navigate", checkNavigation);
+        window.webContents.on("will-redirect", checkNavigation);
         window.webContents.on("will-attach-webview", (event: ElectronEvent) => {
             event.preventDefault();
             writeLog("blocked webview creation in remote kernel mode");

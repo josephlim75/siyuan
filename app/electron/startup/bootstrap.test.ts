@@ -138,6 +138,24 @@ test("startup does not create windows itself", async (t) => {
     assert.equal(runtime.state.startup.firstOpen, true);
 });
 
+test("remote startup reads iframe origins for the selected connection", async (t) => {
+    const {confDir} = createBootstrapFixture(t);
+    const origin = "https://kernel.example";
+    const other = "https://other.example";
+    fs.writeFileSync(path.join(confDir, "connections.json"), JSON.stringify({
+        version: 1, origins: [origin, other],
+        allowIframeOrigins: {
+            [origin]: ["https://www.youtube.com"],
+            [other]: ["https://player.vimeo.com"],
+        },
+    }));
+    process.argv.push("--remote=" + origin);
+    await runBootstrap();
+    assert.equal(runtime.state.startup.remoteKernelTarget.origin, origin);
+    assert.deepEqual(runtime.state.startup.remoteKernelTarget.allowedIframeOrigins, ["https://www.youtube.com"]);
+    assert.equal(runtime.state.startup.remoteKernelTarget.trustRemoteExtensions, false);
+});
+
 for (const arg of ["", "--openAsHidden", "--workspace=other"]) {
     test("workspace chooser at desktop startup " + (arg || "without arguments"), async t => {
         const {confDir, root} = createBootstrapFixture(t);

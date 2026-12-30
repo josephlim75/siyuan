@@ -53,6 +53,27 @@ if (!process.versions.electron) {
         }
     });
 
+    test("allowed remote iframe responses preserve provider protections and add a sandbox", () => {
+        const iframeOrigin = "https://player.example";
+        const filter = createResponseHeaderFilter({
+            mode: "remote", origin: "https://kernel.example", allowedIframeOrigins: [iframeOrigin],
+        });
+        const csp = "frame-ancestors https://kernel.example";
+        for (const resourceType of ["other", "subFrame"]) {
+            filter({url: iframeOrigin + "/embed", resourceType, responseHeaders: {
+                "content-security-policy": [csp], "X-Frame-Options": ["SAMEORIGIN"],
+            }}, ({responseHeaders}) => {
+                assert.deepEqual(responseHeaders["X-Frame-Options"], ["SAMEORIGIN"]);
+                assert.equal(responseHeaders["content-security-policy"][0], csp);
+                if (resourceType === "subFrame") {
+                    assert.match(responseHeaders["content-security-policy"][1], /^sandbox allow-scripts allow-same-origin/);
+                } else {
+                    assert.equal(responseHeaders["content-security-policy"].length, 1);
+                }
+            });
+        }
+    });
+
     test("cross-site iframe scripts and fetches load in main and detached Electron windows", async () => {
         const profile = fs.mkdtempSync(path.join(os.tmpdir(), "siyuan-iframe-cors-"));
         const env = {...process.env};

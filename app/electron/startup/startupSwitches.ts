@@ -8,7 +8,7 @@ type UnsafeRemoteSwitchError = Error & {code: string};
 
 // 桌面端启动开关：本地优先直连、按来源隔离渲染进程，并保留 H.265 硬解与混合内容默认行为。
 // 远端内核不接管系统代理，因此不追加 no-proxy-server。
-const applyStartupSwitches = (remote = false): void => {
+const applyStartupSwitches = (remote = false, remoteIframes = false): void => {
     const {commandLine} = app;
     commandLine.appendSwitch("auto-detect", "false");
     if (!remote) {
@@ -17,6 +17,9 @@ const applyStartupSwitches = (remote = false): void => {
     // 同源窗口共享渲染进程，按来源隔离以保留不同端口工作空间之间的进程隔离。
     commandLine.appendSwitch("process-per-site");
     appendChromiumSwitch("--enable-features=PlatformHEVCDecoderSupport,OriginKeyedProcessesByDefault");
+    if (remote && remoteIframes) {
+        commandLine.appendSwitch("site-per-process");
+    }
     commandLine.appendSwitch("xdg-portal-required-version", "4");
     // 本地 HTTPS 页面加载 HTTP 外链图时，禁止自动升级为 HTTPS
     appendChromiumSwitch("--disable-features=AutoupgradeMixedContent");

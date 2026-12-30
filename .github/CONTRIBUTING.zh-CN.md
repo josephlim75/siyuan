@@ -43,6 +43,22 @@ NPM 镜像：
 
 注意：在开发环境下不会自动启动内核进程，需要先手动启动。
 
+### 远程内核 iframe 来源
+
+连接远程内核后，退出思源桌面端，在 `~/.config/siyuan/connections.json`（Windows 为 `%USERPROFILE%\.config\siyuan\connections.json`）中添加 `allowIframeOrigins`。使用 `origins` 中的内核来源作为键，并保留已有的连接记录。例如：
+
+```json
+{
+  "version": 1,
+  "origins": ["https://notes.example.com"],
+  "allowIframeOrigins": {
+    "https://notes.example.com": ["https://www.youtube.com", "https://www.youtube-nocookie.com"]
+  }
+}
+```
+
+应用启动时读取列表。每项接受一个确切的 HTTPS 主机名和可选端口，请填写 iframe 嵌入地址的来源。移除来源后重启应用即可撤销授权。该列表默认为空，独立于 `--trust-remote-extensions`。
+
 ## 内核
 
 1. 安装最新版 [golang](https://go.dev/)

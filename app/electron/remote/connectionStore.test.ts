@@ -72,6 +72,24 @@ test("connection history preserves corrupt or unsupported files and writes atomi
         fs.writeFileSync(file, JSON.stringify({version: 1, origins: ["https://example.com"], trustedOrigins: ["https://example.com"]}));
         assert.deepEqual(readConnections(file).trustedJSEmbedOrigins, []);
         assert.deepEqual(readConnections(file).trustedAppLinkOrigins, []);
+        fs.writeFileSync(file, JSON.stringify({
+            version: 1, origins: ["https://example.com", "https://other.example"],
+            allowIframeOrigins: {
+                "https://EXAMPLE.COM:443/": ["https://WWW.YOUTUBE.COM:443/", "https://www.youtube.com",
+                    "https://player.example:8443", "https://example.com:8443", "https://*.youtube.com",
+                    "http://www.youtube.com", "https://www.youtube.com/embed/123", "https://www.youtube.com?",
+                    "https://user@www.youtube.com", "https://www.youtube.com;script-src", null],
+                "https://other.example": ["https://player.vimeo.com"],
+                "https://unregistered.example": ["https://www.youtube.com"],
+            },
+        }));
+        const history = readConnections(file);
+        assert.deepEqual(history.allowIframeOrigins, {
+            "https://example.com": ["https://www.youtube.com", "https://player.example:8443"],
+            "https://other.example": ["https://player.vimeo.com"],
+        });
+        writeConnections(file, history);
+        assert.deepEqual(readConnections(file), history);
         assert.deepEqual(fs.readdirSync(directory), ["connections.json"]);
         for (const contents of ["corrupt", '{"version":2,"origins":[]}',
             '{"version":1,"origins":["http://example.com"]}',

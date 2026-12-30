@@ -43,6 +43,22 @@ Note: Electron 42 no longer downloads its binary automatically during `pnpm inst
 
 Note: In the development environment, the kernel process will not be automatically started, and you need to manually start the kernel process first.
 
+### Remote kernel iframe origins
+
+After connecting to the remote kernel, quit SiYuan Desktop and add `allowIframeOrigins` to `~/.config/siyuan/connections.json` (`%USERPROFILE%\.config\siyuan\connections.json` on Windows). Use the kernel origin from `origins` as the key and keep your existing connection entries. This example allows YouTube embeds for one connection.
+
+```json
+{
+  "version": 1,
+  "origins": ["https://notes.example.com"],
+  "allowIframeOrigins": {
+    "https://notes.example.com": ["https://www.youtube.com", "https://www.youtube-nocookie.com"]
+  }
+}
+```
+
+The app reads the list at startup. Each entry accepts an exact HTTPS hostname and optional port. Use the origin of the iframe's embed URL. Remove an origin and restart the app to revoke access. The list is empty by default and works independently of `--trust-remote-extensions`.
+
 ## Kernel
 
 1. Install the latest version of [golang](https://go.dev/)
